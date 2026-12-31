@@ -3,6 +3,10 @@
   command = "npm run build"
   publish = "dist"
 
+[[edge_functions]]
+  path = "/ngrok-media/*"
+  function = "ngrok-media"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

@@ -17,6 +17,7 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import { toMediaUrl } from '../api/client.js';
 
 /**
  * Resolve a studio video into { type, src, thumbnail, isPortrait }.
@@ -33,8 +34,8 @@ export function resolveVideoSource(video) {
       video.width > 0 && video.height > 0 ? video.width < video.height : null;
     return {
       type: 'video',
-      src: rawUrl,
-      thumbnail: video.poster_url || '',
+      src: toMediaUrl(rawUrl),
+      thumbnail: toMediaUrl(video.poster_url || ''),
       isPortrait: serverPortrait,
     };
   }

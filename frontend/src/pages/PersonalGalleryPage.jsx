@@ -70,7 +70,7 @@ export default function PersonalGalleryPage({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
           {showcase?.profile?.logo_url ? (
             <div className="flex items-center gap-2.5">
-              <img
+              <ApiImage
                 src={showcase.profile.logo_url}
                 alt={`${searchResult.studio_name || 'Studio'} logo`}
                 className="w-9 h-9 rounded-full object-cover border border-[#C5A059] shadow-sm"

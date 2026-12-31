@@ -19,6 +19,7 @@ import {
 import { extractErrorMessage, getStoredToken, showcaseApi } from '../api/client.js';
 import Navbar from '../components/Navbar.jsx';
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
+import ApiImage from '../components/ApiImage.jsx';
 import { resolveVideoSource } from '../components/StudioShowcaseSection.jsx';
 
 export default function StudioShowcasePage() {
@@ -372,7 +373,7 @@ export default function StudioShowcasePage() {
                 <div className="flex items-center gap-4">
                   <div className="w-16 h-16 rounded-full bg-white border-2 border-[#D4B47A] overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
                     {logoUrl ? (
-                      <img
+                      <ApiImage
                         src={logoUrl}
                         alt={`${studioName || 'Studio'} logo`}
                         className="w-full h-full object-cover"

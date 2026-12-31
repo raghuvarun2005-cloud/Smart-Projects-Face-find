@@ -3,6 +3,29 @@ import axios from 'axios';
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:8000';
 
+/**
+ * Rewrite ngrok media URLs (videos, posters, logos, photos) through Netlify's
+ * same-origin Edge Function so browsers never hit ngrok's free-tier HTML warning page.
+ */
+export function toMediaUrl(url) {
+  if (!url || typeof window === 'undefined') return url || '';
+  if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+  const host = window.location.hostname || '';
+  if (!host.endsWith('.netlify.app')) return url;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (
+      parsed.hostname.includes('ngrok-free.') ||
+      parsed.hostname.endsWith('.ngrok.io')
+    ) {
+      return `/ngrok-media${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch {
+    return url;
+  }
+  return url;
+}
+
 const TOKEN_STORAGE_KEY = 'awm_access_token';
 const USER_STORAGE_KEY = 'awm_user';
 

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { extractErrorMessage, guestApi } from '../api/client.js';
 import { BrandMark } from '../components/Navbar.jsx';
+import ApiImage from '../components/ApiImage.jsx';
 import CameraCapture from '../components/CameraCapture.jsx';
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
 import PersonalGalleryPage from './PersonalGalleryPage.jsx';
@@ -161,7 +162,7 @@ export default function GuestEventPage() {
       <header className="px-4 py-3.5 flex flex-col items-center justify-center gap-1 border-b border-[#E7DFD1]/70 bg-[#FBF9F4]/90 backdrop-blur-sm sticky top-0 z-20">
         {showcase?.profile?.logo_url ? (
           <div className="flex items-center gap-2.5">
-            <img
+            <ApiImage
               src={showcase.profile.logo_url}
               alt={`${eventInfo?.studio_name || 'Studio'} logo`}
               className="w-10 h-10 rounded-full object-cover border border-[#C5A059] shadow-sm"
