@@ -295,6 +295,9 @@ class StudioVideoResponse(BaseModel):
     source_type: str
     video_url: Optional[str] = None
     playback_url: str
+    poster_url: Optional[str] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
     mime_type: Optional[str] = None
     file_size_bytes: int = 0
     is_active: bool

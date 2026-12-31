@@ -29,7 +29,14 @@ export function resolveVideoSource(video) {
   const rawUrl = video.playback_url || video.video_url || '';
 
   if (video.source_type === 'upload' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(rawUrl)) {
-    return { type: 'video', src: rawUrl, thumbnail: '', isPortrait: null };
+    const serverPortrait =
+      video.width > 0 && video.height > 0 ? video.width < video.height : null;
+    return {
+      type: 'video',
+      src: rawUrl,
+      thumbnail: video.poster_url || '',
+      isPortrait: serverPortrait,
+    };
   }
 
   try {
@@ -233,7 +240,7 @@ function FloatingVideoCard({ video, frameMode = 'landscape', measuredRatio, onMe
  * Keeps ALL videos together in one place — portrait videos in vertical 9:16, landscape videos in
  * horizontal 16:9 — dynamically spaced edge-to-edge so mixed ratios never overlap.
  */
-function ShowcaseArcStage({ items, studioName, onMeasure, onOpen }) {
+function ShowcaseArcStage({ items, studioName, isPlayerOpen, onMeasure, onOpen }) {
   const [activePos, setActivePos] = useState(() => Math.floor(items.length / 2));
   const [hoveredPos, setHoveredPos] = useState(null);
   const [isMobile, setIsMobile] = useState(() =>
@@ -254,19 +261,20 @@ function ShowcaseArcStage({ items, studioName, onMeasure, onOpen }) {
     }
   }, [items.length, activePos]);
 
-  // Auto-preview the centered (or hovered) video muted
+  // Auto-preview only the centered (or hovered) video muted; pause ALL when modal player is open
+  // so the playing video gets 100% of network bandwidth with zero buffering.
   useEffect(() => {
     const playTarget = hoveredPos !== null ? hoveredPos : activePos;
     items.forEach(({ video }, idx) => {
       const el = videoRefs.current[video.id];
       if (!el) return;
-      if (idx === playTarget) {
+      if (!isPlayerOpen && idx === playTarget) {
         el.play().catch(() => {});
       } else {
         el.pause();
       }
     });
-  }, [activePos, hoveredPos, items]);
+  }, [activePos, hoveredPos, isPlayerOpen, items]);
 
   const count = items.length;
   const stepPrev = () => setActivePos((p) => (p - 1 + count) % count);
@@ -409,11 +417,12 @@ function ShowcaseArcStage({ items, studioName, onMeasure, onOpen }) {
                   ref={(el) => {
                     videoRefs.current[video.id] = el;
                   }}
-                  src={`${resolved.src}#t=0.5`}
+                  src={resolved.thumbnail ? resolved.src : `${resolved.src}#t=0.5`}
+                  poster={resolved.thumbnail || undefined}
                   muted
                   loop
                   playsInline
-                  preload="metadata"
+                  preload={isCenter && !isPlayerOpen ? 'metadata' : 'none'}
                   onLoadedMetadata={(e) => {
                     const el = e.currentTarget;
                     if (el.videoWidth > 0 && el.videoHeight > 0 && onMeasure) {
@@ -531,9 +540,11 @@ function VideoPlayerDialog({ videos, activeIndex, activeRatio, onClose, onChange
   const current = isOpen ? videos[activeIndex] : null;
   const resolved = current ? resolveVideoSource(current) : null;
   const [measuredRatio, setMeasuredRatio] = useState(null);
+  const [isBuffering, setIsBuffering] = useState(false);
 
   useEffect(() => {
     setMeasuredRatio(activeRatio || null);
+    setIsBuffering(false);
   }, [activeIndex, activeRatio]);
 
   useEffect(() => {
@@ -650,20 +661,34 @@ function VideoPlayerDialog({ videos, activeIndex, activeRatio, onClose, onChange
                 />
               </div>
             ) : resolved.type === 'video' ? (
-              <video
-                key={resolved.src}
-                src={resolved.src}
-                controls
-                autoPlay
-                playsInline
-                onLoadedMetadata={(e) => {
-                  const el = e.currentTarget;
-                  if (el.videoWidth > 0 && el.videoHeight > 0) {
-                    setMeasuredRatio(el.videoWidth / el.videoHeight);
-                  }
-                }}
-                className="max-h-[78dvh] max-w-full w-auto h-auto object-contain"
-              />
+              <>
+                <video
+                  key={resolved.src}
+                  src={resolved.src}
+                  poster={resolved.thumbnail || undefined}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="auto"
+                  onLoadStart={() => setIsBuffering(true)}
+                  onWaiting={() => setIsBuffering(true)}
+                  onCanPlay={() => setIsBuffering(false)}
+                  onPlaying={() => setIsBuffering(false)}
+                  onError={() => setIsBuffering(false)}
+                  onLoadedMetadata={(e) => {
+                    const el = e.currentTarget;
+                    if (el.videoWidth > 0 && el.videoHeight > 0) {
+                      setMeasuredRatio(el.videoWidth / el.videoHeight);
+                    }
+                  }}
+                  className="max-h-[78dvh] max-w-full w-auto h-auto object-contain"
+                />
+                {isBuffering && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                    <div className="w-12 h-12 rounded-full border-4 border-white/25 border-t-[#E5C98B] animate-spin" />
+                  </div>
+                )}
+              </>
             ) : (
               <a
                 href={resolved.src}
@@ -729,7 +754,10 @@ export default function StudioShowcaseSection({ showcase, eventInfo }) {
 
   const indexedVideos = videos.map((video, originalIndex) => {
     const resolved = resolveVideoSource(video);
+    const serverRatio =
+      video.width > 0 && video.height > 0 ? video.width / video.height : null;
     const ratio =
+      serverRatio ??
       videoRatios[video.id] ??
       (resolved.isPortrait === true ? 9 / 16 : 16 / 9);
     return {
@@ -796,6 +824,7 @@ export default function StudioShowcaseSection({ showcase, eventInfo }) {
         <ShowcaseArcStage
           items={indexedVideos}
           studioName={studioName}
+          isPlayerOpen={activeVideoIndex !== null}
           onMeasure={handleMeasureVideo}
           onOpen={(originalIndex, r) => {
             setActiveVideoRatio(r);

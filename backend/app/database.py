@@ -69,6 +69,16 @@ def init_db() -> None:
                 if col_name not in existing_cols:
                     conn.execute(text(f"ALTER TABLE studio_profiles ADD COLUMN {col_name} {col_type}"))
                     logger.info("Added column studio_profiles.%s", col_name)
+
+            video_cols = {c["name"] for c in sa_inspect(conn).get_columns("studio_videos")}
+            for col_name, col_type in (
+                ("poster_storage_key", "VARCHAR(500)"),
+                ("width", "INTEGER"),
+                ("height", "INTEGER"),
+            ):
+                if col_name not in video_cols:
+                    conn.execute(text(f"ALTER TABLE studio_videos ADD COLUMN {col_name} {col_type}"))
+                    logger.info("Added column studio_videos.%s", col_name)
         except Exception as exc:
             logger.warning("Could not verify studio_profiles logo columns: %s", exc)
 

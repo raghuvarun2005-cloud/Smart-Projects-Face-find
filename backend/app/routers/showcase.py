@@ -39,12 +39,15 @@ from app.schemas import (
     StudioVideoUpdateRequest,
 )
 from app.services.storage_service import storage_service
+from app.services.video_service import enqueue_video_optimization
 
 router = APIRouter(tags=["Studio Showcase"])
 settings = get_settings()
 
 MAX_VIDEO_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB
 VIDEO_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024  # 4 MB chunks
+STREAM_RANGE_MAX_BYTES = 4 * 1024 * 1024  # Cap open-ended Range chunks to 4 MB for fast start
+STREAM_READ_CHUNK_BYTES = 1024 * 1024  # 1 MB disk read buffer
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".m4v"}
 EXT_TO_MIME = {
     ".mp4": "video/mp4",
@@ -106,6 +109,13 @@ def _serialize_video(video: StudioVideo, event_token: Optional[str] = None) -> S
         playback_url = f"{base}/api/showcase/videos/{video.id}/stream{suffix}"
     else:
         playback_url = video.video_url or ""
+    poster_url = None
+    if video.poster_storage_key:
+        ver = video.file_size_bytes or 1
+        params = [f"v={ver}"]
+        if event_token:
+            params.append(f"token={event_token}")
+        poster_url = f"{base}/api/showcase/videos/{video.id}/poster?{'&'.join(params)}"
     return StudioVideoResponse(
         id=video.id,
         title=video.title,
@@ -114,6 +124,9 @@ def _serialize_video(video: StudioVideo, event_token: Optional[str] = None) -> S
         source_type=video.source_type,
         video_url=video.video_url,
         playback_url=playback_url,
+        poster_url=poster_url,
+        width=video.width,
+        height=video.height,
         mime_type=video.mime_type,
         file_size_bytes=video.file_size_bytes or 0,
         is_active=video.is_active,
@@ -213,6 +226,31 @@ def _authorize_video_read(
     )
 
 
+@router.get("/api/showcase/videos/{video_id}/poster")
+def get_studio_video_poster(
+    video_id: str,
+    token: Optional[str] = Query(default=None),
+    auth: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    video = db.query(StudioVideo).filter(StudioVideo.id == video_id).first()
+    if not video or not video.poster_storage_key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Poster not found.")
+    _authorize_video_read(db, video, event_token=token, auth_token=auth)
+    try:
+        data = storage_service.read_bytes(video.poster_storage_key, video.storage_provider or "local")
+    except FileNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Poster file not found.")
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/api/showcase/videos/{video_id}/stream")
 def stream_studio_video(
     video_id: str,
@@ -247,6 +285,11 @@ def stream_studio_video(
                 start = int(start_str)
             if end_str:
                 end = int(end_str)
+            elif start_str:
+                # Cap open-ended Range responses so browsers get fast first-frame playback over tunnels/4G
+                end = min(start + STREAM_RANGE_MAX_BYTES - 1, file_size - 1)
+            else:
+                end = min(STREAM_RANGE_MAX_BYTES - 1, file_size - 1)
             if start >= file_size or end < start:
                 return Response(
                     status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE,
@@ -255,7 +298,8 @@ def stream_studio_video(
             end = min(end, file_size - 1)
             status_code = status.HTTP_206_PARTIAL_CONTENT
         except ValueError:
-            start, end = 0, file_size - 1
+            start, end = 0, min(STREAM_RANGE_MAX_BYTES - 1, file_size - 1)
+            status_code = status.HTTP_206_PARTIAL_CONTENT
 
     chunk_length = end - start + 1
 
@@ -264,7 +308,7 @@ def stream_studio_video(
             f.seek(start)
             remaining = chunk_length
             while remaining > 0:
-                chunk = f.read(min(1024 * 512, remaining))
+                chunk = f.read(min(STREAM_READ_CHUNK_BYTES, remaining))
                 if not chunk:
                     break
                 remaining -= len(chunk)
@@ -273,7 +317,8 @@ def stream_studio_video(
     headers = {
         "Accept-Ranges": "bytes",
         "Content-Length": str(chunk_length),
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
     }
     if status_code == status.HTTP_206_PARTIAL_CONTENT:
         headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
@@ -415,6 +460,8 @@ def add_video_link(
     db.add(video)
     db.commit()
     db.refresh(video)
+    if provider == "local":
+        enqueue_video_optimization(video.id)
     return _serialize_video(video)
 
 
@@ -494,6 +541,8 @@ async def upload_demo_video(
     db.add(video)
     db.commit()
     db.refresh(video)
+    if provider == "local":
+        enqueue_video_optimization(video.id)
     return _serialize_video(video)
 
 
@@ -543,6 +592,8 @@ def delete_video(
 
     if video.source_type == "upload" and video.storage_key:
         storage_service.delete(video.storage_key, video.storage_provider)
+    if video.poster_storage_key:
+        storage_service.delete(video.poster_storage_key, video.storage_provider or "local")
     db.delete(video)
     db.commit()
     return {"deleted": True, "video_id": video_id}

@@ -16,7 +16,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import { extractErrorMessage, showcaseApi } from '../api/client.js';
+import { extractErrorMessage, getStoredToken, showcaseApi } from '../api/client.js';
 import Navbar from '../components/Navbar.jsx';
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
 import { resolveVideoSource } from '../components/StudioShowcaseSection.jsx';
@@ -694,6 +694,14 @@ export default function StudioShowcasePage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {videos.map((video) => {
                     const resolved = resolveVideoSource(video);
+                    const authToken = getStoredToken();
+                    const withAuth = (url) => {
+                      if (!url || !authToken || !url.includes('/api/showcase/videos/')) return url;
+                      if (url.includes('auth=') || url.includes('token=')) return url;
+                      return `${url}${url.includes('?') ? '&' : '?'}auth=${encodeURIComponent(authToken)}`;
+                    };
+                    const previewSrc = withAuth(resolved.src);
+                    const previewPoster = withAuth(resolved.thumbnail);
                     return (
                       <article
                         key={video.id}
@@ -712,10 +720,11 @@ export default function StudioShowcasePage() {
                             />
                           ) : resolved.type === 'video' ? (
                             <video
-                              src={`${resolved.src}#t=0.5`}
+                              src={previewPoster ? previewSrc : `${previewSrc}#t=0.5`}
+                              poster={previewPoster || undefined}
                               controls
                               playsInline
-                              preload="metadata"
+                              preload={previewPoster ? 'none' : 'metadata'}
                               className="max-h-[320px] w-auto h-auto max-w-full object-contain bg-black"
                             />
                           ) : (
